@@ -188,7 +188,7 @@ function limpiar() {
 function mostrar(b) {
   bodega = b;
   $('titulo').textContent = 'Bodega ' + b.numero;
-  $('detalle').textContent = 'Ubicación: ' + (b.ubicacion || 'sin definir') + ' · Estado: ' + b.estado;
+  $('detalle').textContent = 'Contenedor: ' + (b.contenedor || 'sin definir') + ' · Ubicación: ' + (b.ubicacion || 'sin definir') + ' · Estado: ' + b.estado;
   $('escaner').hidden = true; $('registro').hidden = false;
 }
 
@@ -340,8 +340,8 @@ async function cargarPendientes(soloContar) {
   for (const b of r.lista) {
     const g = b.urgente ? 'Urgentes' : b.ubicacion;
     if (g !== grupo) { grupo = g; partes.push(nodo('div', g, 'nota')); }
-    let t = '#' + b.numero + ' · ';
-    if (b.urgente) t += b.ubicacion + ' · ' + b.temp + ' °C · retomar ' + hhmm(b.retomar) + (b.atrasada ? ' (atrasada)' : '');
+    let t = '#' + b.numero + ' • ' + (b.contenedor || 'Sin contenedor') + ' • ' + b.ubicacion + ' · ';
+    if (b.urgente) t += b.temp + ' °C · retomar ' + hhmm(b.retomar) + (b.atrasada ? ' (atrasada)' : '');
     else if (b.ultima) t += 'última ' + (new Date(b.ultima).toLocaleDateString('en-CA', { timeZone: 'America/Guayaquil' }) === hoy() ? '' : 'de un día anterior, ') + hhmm(b.ultima);
     else t += 'sin tomas recientes';
     partes.push(nodo('div', t, b.urgente ? 'item urg' : 'item'));
@@ -396,7 +396,8 @@ function pintarHistorial() {
   }
   const tarjetas = [...grupos].map(([numero, lista]) => {
     const s = nodo('section');
-    s.appendChild(nodo('h3', '#' + numero + ' · ' + lista[lista.length - 1].ubicacion));
+    const ultimo = lista[lista.length - 1];
+    s.appendChild(nodo('h3', '#' + numero + ' • ' + (ultimo.contenedor || 'Sin contenedor') + ' • ' + ultimo.ubicacion));
     if (modoGrafico) { s.appendChild(grafico(lista)); return s; }
     const fila = nodo('div', undefined, 'fila');
     const detalle = nodo('div', undefined, 'nota');
