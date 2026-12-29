@@ -20,6 +20,26 @@
   #msg{margin:12px;padding:12px;border-radius:8px;display:none;font-weight:bold}
   .ok{background:#d8f2df;color:#135c27}.mal{background:#fde0dd;color:#8a1c12}
   #lector{width:100%;margin-bottom:8px}
+  nav,.sub{display:flex;gap:8px;margin:12px}
+  nav button,.sub button{margin:0;background:#fff;color:#0b3d5c;border:1px solid #b8c4ce;font-size:16px;padding:10px 4px}
+  nav button.activo,.sub button.activo{background:#0b6fa4;color:#fff}
+  .sub button{font-size:15px}
+  select{box-sizing:border-box;width:100%;font-size:18px;padding:12px;border-radius:8px;border:1px solid #b8c4ce;background:#fff}
+  .cifras{display:flex;gap:8px;text-align:center}
+  .cifras div{flex:1;background:#eef2f5;border-radius:8px;padding:10px}
+  .cifras b{display:block;font-size:28px}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  td,th{padding:8px 4px;border-bottom:1px solid #dde4ea;text-align:right}
+  td:first-child,th:first-child{text-align:left}
+  .fila{display:flex;overflow-x:auto;gap:6px;padding-bottom:4px}
+  .fila button{flex:0 0 66px;margin:0;padding:6px 2px;background:#eef2f5;color:#14222e;font-size:16px}
+  .fila button small{display:block;font-weight:normal;font-size:12px}
+  .fila button.des,.urg{background:#fde0dd;color:#8a1c12}
+  .grafico{overflow-x:auto}
+  .grafico svg{display:block}
+  .item{padding:10px;border-bottom:1px solid #dde4ea;border-radius:8px}
+  .nota{color:#5a6b78;font-size:14px;margin:6px 0}
+  h3{margin:6px 0;font-size:17px}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -33,6 +53,13 @@
   <button id="entrar">Ingresar</button>
 </section>
 
+<nav id="nav" hidden>
+  <button id="tIngresar">Ingresar</button>
+  <button id="tPendientes">Pendientes</button>
+  <button id="tInformes">Informes</button>
+</nav>
+
+<div id="vIngresar">
 <section id="escaner" hidden>
   <div id="lector"></div>
   <button id="camara" hidden>📷 Abrir cámara</button>
@@ -56,6 +83,31 @@
   <button id="vaciar" class="gris">Marcar bodega vacía</button>
   <button id="otra" class="gris">Escanear otra bodega</button>
 </section>
+</div>
+
+<div id="vInformes" hidden>
+  <div class="sub">
+    <button id="sResumen">Resumen</button>
+    <button id="sHistorial">Historial</button>
+    <button id="sPendientes">Pendientes</button>
+  </div>
+</div>
+
+<section id="resumen" hidden></section>
+
+<div id="historial" hidden>
+  <section>
+    <label for="fecha">Fecha</label><input id="fecha" type="date">
+    <label for="fUbicacion">Ubicación</label><select id="fUbicacion"><option value="">Todas</option></select>
+    <label for="fNumero">N.º de bodega</label><input id="fNumero" inputmode="numeric" placeholder="Todas">
+    <div class="sub" style="margin:10px 0 0">
+      <button id="mNumeros">Números</button><button id="mGrafico">Gráfico</button>
+    </div>
+  </section>
+  <div id="tarjetas"></div>
+</div>
+
+<section id="pendientes" hidden></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
@@ -105,7 +157,7 @@ async function abrirCamara() {
     await nuevo.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 230, height: 230 } },
       codigo => { if (!leido) { leido = true; buscar(codigo.trim()); } });
     lector = nuevo;
-    if (leido) detenerCamara();
+    if (leido || pestana !== 'ingresar') { detenerCamara(); $('camara').hidden = false; }
   } catch (e) {
     $('camara').hidden = false;
     aviso('No se pudo abrir la cámara. Permita el acceso o digite el número.');
@@ -115,10 +167,14 @@ async function abrirCamara() {
 async function ingresar(cred) {
   $('entrar').disabled = true;
   try {
-    await servidor('ingresar', {}, cred);
-    sesion = cred;
+    const yo = await servidor('ingresar', {}, cred);
+    sesion = cred; rol = yo.rol;
     try { sessionStorage.setItem('sesion', JSON.stringify(cred)); } catch (e) {}
     sinAviso(); $('ingreso').hidden = true; $('clave').value = '';
+    $('nav').hidden = false;
+    $('tPendientes').hidden = rol === 'admin'; $('tInformes').hidden = rol !== 'admin';
+    pestana = 'ingresar'; pintarVistas();
+    cargarPendientes(true);
     await abrirCamara();
   } catch (e) { aviso(e.message); }
   $('entrar').disabled = false;
@@ -188,6 +244,7 @@ $('guardar').onclick = async () => {
     $('registro').hidden = true; $('escaner').hidden = false; $('camara').hidden = false;
     $('numero').value = ''; bodega = null; limpiar();
     aviso(texto, !r.desviada);
+    cargarPendientes(true);
   } catch (e) { aviso('No se guardó: ' + e.message); }
   $('guardar').disabled = false;
 };
@@ -201,8 +258,176 @@ $('vaciar').onclick = async () => {
   try {
     mostrar(await servidor('vaciar', { numero: bodega.numero }));
     aviso('Bodega ' + bodega.numero + ' marcada como vacía', true);
+    cargarPendientes(true);
   } catch (e) { aviso(e.message); }
 };
+
+
+// ---------- Pestañas e informes ----------
+let rol = 'control', pestana = 'ingresar', informe = 'resumen', modoGrafico = false, registros = [], pedido = 0;
+
+const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Guayaquil' });
+const hhmm = ms => new Date(ms).toLocaleTimeString('es-EC', { timeZone: 'America/Guayaquil', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+function nodo(tipo, texto, clase) {
+  const n = document.createElement(tipo);
+  if (texto !== undefined) n.textContent = texto;
+  if (clase) n.className = clase;
+  return n;
+}
+
+function pintarVistas() {
+  const enInformes = pestana === 'informes';
+  const ver = enInformes ? informe : pestana;
+  $('vIngresar').hidden = pestana !== 'ingresar';
+  $('vInformes').hidden = !enInformes;
+  for (const id of ['resumen', 'historial', 'pendientes']) $(id).hidden = ver !== id;
+  $('tIngresar').className = pestana === 'ingresar' ? 'activo' : '';
+  $('tPendientes').className = pestana === 'pendientes' ? 'activo' : '';
+  $('tInformes').className = enInformes ? 'activo' : '';
+  $('sResumen').className = informe === 'resumen' ? 'activo' : '';
+  $('sHistorial').className = informe === 'historial' ? 'activo' : '';
+  $('sPendientes').className = informe === 'pendientes' ? 'activo' : '';
+}
+
+function ir(p, sub) {
+  pestana = p; if (sub) informe = sub;
+  sinAviso(); pintarVistas();
+  if (p === 'ingresar') {
+    if (!bodega && !lector) abrirCamara();
+    return;
+  }
+  detenerCamara(); $('camara').hidden = false;
+  const ver = p === 'informes' ? informe : p;
+  if (ver === 'resumen') cargarResumen();
+  if (ver === 'historial') { if (!$('fecha').value) $('fecha').value = hoy(); cargarHistorial(); }
+  if (ver === 'pendientes') cargarPendientes();
+}
+
+async function cargarResumen() {
+  const caja = $('resumen');
+  caja.replaceChildren(nodo('div', 'Cargando…'));
+  try {
+    const r = await servidor('resumen');
+    const cifras = nodo('div', undefined, 'cifras');
+    for (const [t, n] of [['Llenas', r.llenas], ['Vacías', r.vacias]]) {
+      const d = nodo('div', t); d.appendChild(nodo('b', n)); cifras.appendChild(d);
+    }
+    const tabla = nodo('table');
+    [['Ubicación', 'Llenas', 'Vacías']].concat(r.ubicaciones.map(u => [u.nombre, u.llenas, u.vacias]))
+      .forEach((f, i) => {
+        const tr = nodo('tr');
+        f.forEach(v => tr.appendChild(nodo(i ? 'td' : 'th', v)));
+        tabla.appendChild(tr);
+      });
+    caja.replaceChildren(cifras, tabla);
+  } catch (e) { caja.replaceChildren(nodo('div', e.message)); }
+}
+
+async function cargarPendientes(soloContar) {
+  const caja = $('pendientes');
+  if (!soloContar) caja.replaceChildren(nodo('div', 'Cargando…'));
+  let r;
+  try { r = await servidor('pendientes'); }
+  catch (e) { if (!soloContar) caja.replaceChildren(nodo('div', e.message)); return; }
+  const faltan = r.lista.length;
+  const texto = 'Pendientes' + (faltan ? ' (' + faltan + ')' : '');
+  $('tPendientes').textContent = texto; $('sPendientes').textContent = texto;
+  const partes = [nodo('h3', 'Toma de las ' + r.horario),
+    nodo('div', 'Llenas: ' + r.llenas + ' · Faltan: ' + faltan, 'nota')];
+  if (!faltan) partes.push(nodo('div', r.llenas ? '✅ No hay bodegas pendientes' : 'No hay bodegas marcadas como llenas'));
+  let grupo = '';
+  for (const b of r.lista) {
+    const g = b.urgente ? 'Urgentes' : b.ubicacion;
+    if (g !== grupo) { grupo = g; partes.push(nodo('div', g, 'nota')); }
+    let t = '#' + b.numero + ' · ';
+    if (b.urgente) t += b.ubicacion + ' · ' + b.temp + ' °C · retomar ' + hhmm(b.retomar) + (b.atrasada ? ' (atrasada)' : '');
+    else if (b.ultima) t += 'última ' + (new Date(b.ultima).toLocaleDateString('en-CA', { timeZone: 'America/Guayaquil' }) === hoy() ? '' : 'de un día anterior, ') + hhmm(b.ultima);
+    else t += 'sin tomas recientes';
+    partes.push(nodo('div', t, b.urgente ? 'item urg' : 'item'));
+  }
+  const b = nodo('button', 'Actualizar', 'gris');
+  b.onclick = () => cargarPendientes();
+  partes.push(b);
+  caja.replaceChildren(...partes);
+}
+
+async function cargarHistorial() {
+  const este = ++pedido;
+  const filtro = { fecha: $('fecha').value, ubicacion: $('fUbicacion').value, numero: $('fNumero').value.trim() };
+  $('tarjetas').replaceChildren(nodo('section', 'Cargando…'));
+  try {
+    const r = await servidor('historial', { filtro });
+    if (este !== pedido) return;
+    const sel = $('fUbicacion'), elegida = sel.value;
+    sel.replaceChildren(new Option('Todas', ''), ...r.ubicaciones.map(u => new Option(u, u)));
+    sel.value = elegida;
+    registros = r.registros;
+    pintarHistorial();
+  } catch (e) { if (este === pedido) $('tarjetas').replaceChildren(nodo('section', e.message)); }
+}
+
+function grafico(lista) {
+  const ancho = Math.max(300, lista.length * 56), alto = 120;
+  const temps = lista.map(r => r.temp).concat(-13);
+  const max = Math.max(...temps) + 2, min = Math.min(...temps) - 2;
+  const x = i => ancho / lista.length * (i + 0.5);
+  const y = t => 18 + (max - t) / (max - min) * 76;
+  let svg = '<svg width="' + ancho + '" height="' + alto + '" role="img" aria-label="Temperaturas del día">' +
+    '<line x1="0" x2="' + ancho + '" y1="' + y(-13) + '" y2="' + y(-13) + '" stroke="#c0392b" stroke-dasharray="4 4"/>' +
+    '<polyline fill="none" stroke="#0b6fa4" stroke-width="2" points="' + lista.map((r, i) => x(i) + ',' + y(r.temp)).join(' ') + '"/>';
+  lista.forEach((r, i) => {
+    svg += '<circle cx="' + x(i) + '" cy="' + y(r.temp) + '" r="4" fill="' + (r.desviada ? '#c0392b' : '#0b6fa4') + '"/>' +
+      '<text x="' + x(i) + '" y="' + (y(r.temp) - 8) + '" font-size="12" text-anchor="middle">' + Number(r.temp).toFixed(1) + '</text>' +
+      '<text x="' + x(i) + '" y="' + (alto - 4) + '" font-size="12" text-anchor="middle" fill="#5a6b78">' + r.hora.replace(/[^\d:]/g, '') + '</text>';
+  });
+  const caja = nodo('div', undefined, 'grafico');
+  caja.innerHTML = svg + '</svg>';
+  return caja;
+}
+
+function pintarHistorial() {
+  $('mNumeros').className = modoGrafico ? '' : 'activo';
+  $('mGrafico').className = modoGrafico ? 'activo' : '';
+  const grupos = new Map();
+  for (const r of registros) {
+    if (!grupos.has(r.numero)) grupos.set(r.numero, []);
+    grupos.get(r.numero).push(r);
+  }
+  const tarjetas = [...grupos].map(([numero, lista]) => {
+    const s = nodo('section');
+    s.appendChild(nodo('h3', '#' + numero + ' · ' + lista[lista.length - 1].ubicacion));
+    if (modoGrafico) { s.appendChild(grafico(lista)); return s; }
+    const fila = nodo('div', undefined, 'fila');
+    const detalle = nodo('div', undefined, 'nota');
+    for (const r of lista) {
+      const b = nodo('button', undefined, r.desviada ? 'des' : '');
+      b.append(nodo('small', r.hora), Number(r.temp).toFixed(1) + (r.obs ? ' *' : ''));
+      b.onclick = () => {
+        detalle.replaceChildren(nodo('div', r.hora + ' · ' + r.temp + ' °C · ' + (r.desviada ? 'Desviación' : 'Normal') + ' · ' + r.usuario),
+          nodo('div', 'Observación: ' + (r.obs || 'ninguna')));
+        if (/^https:\/\//.test(r.foto)) {
+          const a = nodo('a', 'Ver foto'); a.href = r.foto; a.target = '_blank'; a.rel = 'noopener';
+          detalle.appendChild(a);
+        }
+      };
+      fila.appendChild(b);
+    }
+    s.append(fila, detalle);
+    return s;
+  });
+  $('tarjetas').replaceChildren(...(tarjetas.length ? tarjetas : [nodo('section', 'No hay registros con esos filtros')]));
+}
+
+$('tIngresar').onclick = () => ir('ingresar');
+$('tPendientes').onclick = () => ir('pendientes');
+$('tInformes').onclick = () => ir('informes');
+$('sResumen').onclick = () => ir('informes', 'resumen');
+$('sHistorial').onclick = () => ir('informes', 'historial');
+$('sPendientes').onclick = () => ir('informes', 'pendientes');
+for (const id of ['fecha', 'fUbicacion', 'fNumero']) $(id).onchange = cargarHistorial;
+$('mNumeros').onclick = () => { modoGrafico = false; pintarHistorial(); };
+$('mGrafico').onclick = () => { modoGrafico = true; pintarHistorial(); };
 
 try { const s = JSON.parse(sessionStorage.getItem('sesion')); if (s) ingresar(s); } catch (e) {}
 </script>
