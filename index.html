@@ -35,6 +35,8 @@
   .fila button{flex:0 0 66px;margin:0;padding:6px 2px;background:#eef2f5;color:#14222e;font-size:16px}
   .fila button small{display:block;font-weight:normal;font-size:12px}
   .fila button.des,.urg{background:#fde0dd;color:#8a1c12}
+  .marco{overflow:auto;max-height:75vh}
+  .marco img.grande{max-width:none;width:250%}
   .grafico{overflow-x:auto}
   .grafico svg{display:block}
   .item{padding:10px;border-bottom:1px solid #dde4ea;border-radius:8px}
@@ -386,6 +388,34 @@ function grafico(lista) {
   return caja;
 }
 
+function botonFoto(id) {
+  const caja = nodo('div'), boton = nodo('button', 'Ver foto'), marco = nodo('div', undefined, 'marco');
+  let img = null;
+  marco.hidden = true;
+  boton.onclick = async () => {
+    if (img) {
+      marco.hidden = !marco.hidden;
+      boton.textContent = marco.hidden ? 'Ver foto' : 'Ocultar foto';
+      return;
+    }
+    boton.disabled = true; boton.textContent = 'Cargando foto…';
+    try {
+      const r = await servidor('foto', { id });
+      img = nodo('img'); img.alt = 'Foto del visor';
+      img.src = 'data:image/jpeg;base64,' + r.imagen;
+      img.onclick = () => img.classList.toggle('grande');
+      marco.replaceChildren(img); marco.hidden = false;
+      boton.textContent = 'Ocultar foto';
+    } catch (e) {
+      marco.replaceChildren(nodo('div', e.message)); marco.hidden = false;
+      boton.textContent = 'Reintentar';
+    }
+    boton.disabled = false;
+  };
+  caja.append(boton, marco);
+  return caja;
+}
+
 function pintarHistorial() {
   $('mNumeros').className = modoGrafico ? '' : 'activo';
   $('mGrafico').className = modoGrafico ? 'activo' : '';
@@ -407,10 +437,8 @@ function pintarHistorial() {
       b.onclick = () => {
         detalle.replaceChildren(nodo('div', r.hora + ' · ' + r.temp + ' °C · ' + (r.desviada ? 'Desviación' : 'Normal') + ' · ' + r.usuario),
           nodo('div', 'Observación: ' + (r.obs || 'ninguna')));
-        if (/^https:\/\//.test(r.foto)) {
-          const a = nodo('a', 'Ver foto'); a.href = r.foto; a.target = '_blank'; a.rel = 'noopener';
-          detalle.appendChild(a);
-        }
+        const id = (r.foto.match(/\/d\/([\w-]+)/) || [])[1];
+        if (id) detalle.appendChild(botonFoto(id));
       };
       fila.appendChild(b);
     }
