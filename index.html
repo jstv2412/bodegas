@@ -73,6 +73,13 @@
 <section id="registro" hidden>
   <h2 id="titulo"></h2>
   <div id="detalle"></div>
+  <button id="cambiar" class="gris" hidden>Cambiar ubicación</button>
+  <div id="panelUbicacion" hidden>
+    <label for="nuevaUbicacion">Nueva ubicación</label><select id="nuevaUbicacion"></select>
+    <div class="sub" style="margin:10px 0 0">
+      <button id="cancelarUbicacion">Cancelar</button><button id="confirmarUbicacion" class="activo">Confirmar</button>
+    </div>
+  </div>
   <label class="foto">📷 Foto del visor<input id="foto" type="file" accept="image/*" capture="environment" hidden></label>
   <img id="vista" alt="Foto del visor" hidden>
   <label for="temp">Temperatura RETURN (°C)</label>
@@ -191,6 +198,12 @@ function mostrar(b) {
   bodega = b;
   $('titulo').textContent = 'Bodega ' + b.numero;
   $('detalle').textContent = 'Contenedor: ' + (b.contenedor || 'sin definir') + ' · Ubicación: ' + (b.ubicacion || 'sin definir') + ' · Estado: ' + b.estado;
+  $('panelUbicacion').hidden = true;
+  $('cambiar').hidden = !b.ubicaciones || !b.ubicaciones.length;
+  if (b.ubicaciones) {
+    $('nuevaUbicacion').replaceChildren(...b.ubicaciones.map(u => new Option(u, u)));
+    $('nuevaUbicacion').value = b.ubicacion;
+  }
   $('escaner').hidden = true; $('registro').hidden = false;
 }
 
@@ -448,6 +461,21 @@ function pintarHistorial() {
   $('tarjetas').replaceChildren(...(tarjetas.length ? tarjetas : [nodo('section', 'No hay registros con esos filtros')]));
 }
 
+$('cambiar').onclick = () => $('panelUbicacion').hidden = !$('panelUbicacion').hidden;
+$('cancelarUbicacion').onclick = () => $('panelUbicacion').hidden = true;
+$('confirmarUbicacion').onclick = async () => {
+  const actual = bodega, nueva = $('nuevaUbicacion').value;
+  if (!nueva) return aviso('Elija la nueva ubicación');
+  $('confirmarUbicacion').disabled = true;
+  aviso('Cambiando ubicación…', true);
+  try {
+    const b = await servidor('mover', { numero: actual.numero, ubicacion: nueva });
+    if (bodega === actual) mostrar(b);
+    aviso('Bodega ' + actual.numero + ': ubicación ' + b.ubicacion, true);
+    cargarPendientes(true);
+  } catch (e) { aviso('No se cambió: ' + e.message); }
+  $('confirmarUbicacion').disabled = false;
+};
 $('tIngresar').onclick = () => ir('ingresar');
 $('tPendientes').onclick = () => ir('pendientes');
 $('tInformes').onclick = () => ir('informes');
