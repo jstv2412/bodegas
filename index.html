@@ -116,7 +116,12 @@
   <div id="tarjetas"></div>
 </div>
 
-<section id="pendientes" hidden></section>
+<div id="pendientes" hidden>
+  <section>
+    <label for="pUbicacion">Ubicación</label><select id="pUbicacion"><option value="">Todas</option></select>
+  </section>
+  <section id="listaPendientes"></section>
+</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
@@ -279,7 +284,7 @@ $('vaciar').onclick = async () => {
 
 
 // ---------- Pestañas e informes ----------
-let rol = 'control', pestana = 'ingresar', informe = 'resumen', modoGrafico = false, registros = [], pedido = 0;
+let datosPendientes = null, rol = 'control', pestana = 'ingresar', informe = 'resumen', modoGrafico = false, registros = [], pedido = 0;
 
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Guayaquil' });
 const hhmm = ms => new Date(ms).toLocaleTimeString('es-EC', { timeZone: 'America/Guayaquil', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -340,19 +345,34 @@ async function cargarResumen() {
 }
 
 async function cargarPendientes(soloContar) {
-  const caja = $('pendientes');
+  const caja = $('listaPendientes');
   if (!soloContar) caja.replaceChildren(nodo('div', 'Cargando…'));
   let r;
   try { r = await servidor('pendientes'); }
   catch (e) { if (!soloContar) caja.replaceChildren(nodo('div', e.message)); return; }
-  const faltan = r.lista.length;
-  const texto = 'Pendientes' + (faltan ? ' (' + faltan + ')' : '');
+  const texto = 'Pendientes' + (r.lista.length ? ' (' + r.lista.length + ')' : '');
   $('tPendientes').textContent = texto; $('sPendientes').textContent = texto;
+  datosPendientes = r;
+  pintarPendientes();
+}
+
+function pintarPendientes() {
+  const r = datosPendientes;
+  if (!r) return;
+  // La lista de lugares sale de las bodegas pendientes; se conserva el elegido
+  const sel = $('pUbicacion'), elegida = sel.value;
+  const lugares = [...new Set(r.lista.map(b => b.ubicacion).concat(elegida ? [elegida] : []))].sort();
+  sel.replaceChildren(new Option('Todas', ''), ...lugares.map(u => new Option(u, u)));
+  sel.value = elegida;
+  const lista = r.lista.filter(b => !elegida || b.ubicacion === elegida);
+  const faltan = lista.length;
   const partes = [nodo('h3', 'Toma de las ' + r.horario),
-    nodo('div', 'Llenas: ' + r.llenas + ' · Faltan: ' + faltan, 'nota')];
-  if (!faltan) partes.push(nodo('div', r.llenas ? '✅ No hay bodegas pendientes' : 'No hay bodegas marcadas como llenas'));
+    nodo('div', elegida ? 'Faltan en ' + elegida + ': ' + faltan + ' · Total: ' + r.lista.length
+      : 'Llenas: ' + r.llenas + ' · Faltan: ' + faltan, 'nota')];
+  if (!faltan) partes.push(nodo('div', elegida ? '✅ No hay pendientes en esta ubicación'
+    : r.llenas ? '✅ No hay bodegas pendientes' : 'No hay bodegas marcadas como llenas'));
   let grupo = '';
-  for (const b of r.lista) {
+  for (const b of lista) {
     const g = b.urgente ? 'Urgentes' : b.ubicacion;
     if (g !== grupo) { grupo = g; partes.push(nodo('div', g, 'nota')); }
     let t = '#' + b.numero + ' • ' + (b.contenedor || 'Sin contenedor') + ' • ' + b.ubicacion + ' · ';
@@ -364,7 +384,7 @@ async function cargarPendientes(soloContar) {
   const b = nodo('button', 'Actualizar', 'gris');
   b.onclick = () => cargarPendientes();
   partes.push(b);
-  caja.replaceChildren(...partes);
+  $('listaPendientes').replaceChildren(...partes);
 }
 
 async function cargarHistorial() {
@@ -476,6 +496,7 @@ $('confirmarUbicacion').onclick = async () => {
   } catch (e) { aviso('No se cambió: ' + e.message); }
   $('confirmarUbicacion').disabled = false;
 };
+$('pUbicacion').onchange = pintarPendientes;
 $('tIngresar').onclick = () => ir('ingresar');
 $('tPendientes').onclick = () => ir('pendientes');
 $('tInformes').onclick = () => ir('informes');
